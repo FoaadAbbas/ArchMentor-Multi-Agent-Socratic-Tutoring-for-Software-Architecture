@@ -68,10 +68,10 @@ class LLMConfig:
             provider = "mock"
 
         temperature = float(os.getenv("LLM_TEMPERATURE", "0.4"))
-        timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+        timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
         if provider == "gemini":
             # If this model is retired, the client auto-discovers a current one (see _resolve_gemini_model).
-            return cls(provider, os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip(), gemini_key,
+            return cls(provider, os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon", gemini_key,
                        "https://generativelanguage.googleapis.com/v1beta", temperature, timeout)
         if provider == "openai":
             return cls(provider, os.getenv("OPENAI_MODEL", "gpt-4o-mini"), openai_key,
@@ -95,6 +95,10 @@ class LLMClient:
         self.last_error: Optional[str] = None
         self.last_error_at: Optional[float] = None
         self._model_resolved = False
+        # Circuit breaker: after a failure, skip the LLM for a while so requests fall back instantly
+        # instead of waiting for another timeout on every agent call.
+        self.cooldown_seconds = float(os.getenv("LLM_COOLDOWN_SECONDS", "60"))
+        self._cooldown_until = 0.0
 
     # ------------------------------------------------------------------ #
     @property
@@ -106,7 +110,10 @@ class LLMClient:
         return self.config.provider == "mock"
 
     def describe(self) -> str:
-        return "mock (rule-based)" if self.is_mock else f"{self.provider}:{self.config.model}"
+        """Human-friendly label, e.g. 'Gemini 4 Neon' for gemini-4-neon."""
+        if self.is_mock:
+            return "mock (rule-based)"
+        return friendly_model_name(self.provider, self.config.model)
 
     @property
     def status(self) -> str:
@@ -133,15 +140,17 @@ class LLMClient:
         """Make a tiny real call so the status reflects reality (used by /api/health?probe=true)."""
         if not self.is_mock:
             try:
-                self.complete_json("Reply with JSON only.", 'Return {"ok": true}')
+                self.complete_json("Reply with JSON only.", 'Return {"ok": true}', force=True)
             except LLMError:
                 pass
         return self.status_info()
 
     # ------------------------------------------------------------------ #
-    def complete(self, system: str, prompt: str, json_mode: bool = False) -> str:
+    def complete(self, system: str, prompt: str, json_mode: bool = False, force: bool = False) -> str:
         if self.is_mock:
             raise LLMError("Mock mode: no LLM configured")
+        if not force and time.time() < self._cooldown_until:
+            raise LLMError(f"{self.provider} skipped: cooling down after a recent failure")
         try:
             text = self._dispatch(system, prompt, json_mode)
         except httpx.HTTPStatusError as exc:
@@ -163,6 +172,7 @@ class LLMClient:
         except (KeyError, IndexError, TypeError) as exc:
             raise self._fail(f"{self.provider} returned an unexpected payload: {exc}") from exc
         self.last_ok = time.time()
+        self._cooldown_until = 0.0
         return text
 
     def _dispatch(self, system: str, prompt: str, json_mode: bool) -> str:
@@ -175,6 +185,7 @@ class LLMClient:
     def _fail(self, message: str) -> LLMError:
         self.last_error = message
         self.last_error_at = time.time()
+        self._cooldown_until = self.last_error_at + self.cooldown_seconds
         logger.warning(message)
         return LLMError(message)
 
@@ -205,8 +216,8 @@ class LLMClient:
         cfg.model = chosen
         return True
 
-    def complete_json(self, system: str, prompt: str) -> Dict[str, Any]:
-        raw = self.complete(system, prompt, json_mode=True)
+    def complete_json(self, system: str, prompt: str, force: bool = False) -> Dict[str, Any]:
+        raw = self.complete(system, prompt, json_mode=True, force=force)
         return extract_json(raw)
 
     # ------------------------------------------------------------------ #
@@ -266,6 +277,14 @@ class LLMClient:
         resp = httpx.post(f"{cfg.base_url}/api/chat", json=body, timeout=cfg.timeout)
         resp.raise_for_status()
         return resp.json()["message"]["content"]
+
+
+def friendly_model_name(provider: str, model: str) -> str:
+    """'gemini-4-neon' -> 'Gemini 4 Neon'; other providers keep 'provider:model'."""
+    if provider == "gemini":
+        words = [w for w in re.split(r"[-_\s]+", model.removeprefix("models/")) if w]
+        return " ".join(w.capitalize() for w in words) or "Gemini"
+    return f"{provider}:{model}"
 
 
 _EXCLUDED_MODEL_WORDS = ("embedding", "embed", "aqa", "tts", "image", "vision", "audio", "live", "veo", "imagen", "learnlm", "gemma")

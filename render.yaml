@@ -17,6 +17,8 @@ services:
         value: auto            # mock mode unless an API key below is set
       - key: GEMINI_API_KEY
         sync: false            # optional - enter in the dashboard (kept secret)
+      - key: GEMINI_MODEL
+        value: gemini-4-neon   # auto-switches to an available model if this one is retired
       - key: OPENAI_API_KEY
         sync: false            # optional
       - key: CORS_ORIGINS

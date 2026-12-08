@@ -69,3 +69,29 @@ def test_failures_are_reported_as_failing(monkeypatch):
 def test_mock_client_reports_mock():
     client = LLMClient(LLMConfig("mock", "rule-based", None, None, 0.2, 5))
     assert client.status == "mock" and client.status_info()["mock_mode"] is True
+
+
+def test_friendly_model_name():
+    assert gemini_client("gemini-4-neon").describe() == "Gemini 4 Neon"
+    assert gemini_client("models/gemini-3.5-flash").describe() == "Gemini 3.5 Flash"
+
+
+def test_cooldown_skips_llm_after_failure_and_probe_forces_retry(monkeypatch):
+    calls = []
+
+    def timeout_post(url, **kwargs):
+        calls.append(url)
+        raise httpx.ReadTimeout("The read operation timed out")
+
+    monkeypatch.setattr(llm_client.httpx, "post", timeout_post)
+    client = gemini_client("gemini-4-neon")
+    with pytest.raises(LLMError):
+        client.complete("sys", "prompt")
+    # second call is skipped instantly (no network) while cooling down
+    with pytest.raises(LLMError, match="cooling down"):
+        client.complete("sys", "prompt")
+    assert len(calls) == 1
+    assert "timed out" in client.status_info()["last_error"]
+    # the health probe bypasses the cooldown so it always reports reality
+    client.probe()
+    assert len(calls) == 2
