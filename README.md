@@ -138,7 +138,7 @@ unless you tunnel the backend too and set `NEXT_PUBLIC_API_URL` accordingly.
 | `LLM_PROVIDER` | Required variables | Notes |
 |---|---|---|
 | `auto` *(default)* | – | Uses Gemini if `GEMINI_API_KEY` is set, else OpenAI if `OPENAI_API_KEY` is set, else **mock** |
-| `gemini` | `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini REST API |
+| `gemini` | `GEMINI_API_KEY`, `GEMINI_MODEL` | Google Gemini REST API. If `GEMINI_MODEL` is retired (HTTP 404), the backend lists the models your key can use and switches to the newest stable *flash* text model |
 | `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` | Any OpenAI-compatible endpoint |
 | `ollama` | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Local models, e.g. `llama3.1` |
 | `mock` | – | No network; deterministic rule-based agents |
@@ -149,6 +149,11 @@ unless you tunnel the backend too and set `NEXT_PUBLIC_API_URL` accordingly.
 > Component, a service↔service cycle, a prop-drilling chain), and Agent 3 uses metric-grounded
 > question templates. If a real LLM fails or returns malformed output, every agent falls back to
 > this logic automatically.
+
+**Is the LLM really being used?** Open `/api/health?probe=true` on the backend. It makes one tiny real
+call and reports `llm_status` (`ok` / `failing` / `mock`), the `configured_model` vs. the `active_model`,
+and the provider's `last_error`. The header badge in the UI shows the same status (amber = failing,
+so you are seeing the rule-based fallback).
 
 ---
 

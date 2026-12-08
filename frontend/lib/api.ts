@@ -2,11 +2,12 @@ import type {
   AnalyzeResponse,
   ArchitectureGraph,
   EvaluateResponse,
+  HealthResponse,
   MetricReport,
   SocraticMessage,
 } from "./types";
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").trim().replace(/\/+$/, "");
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -39,7 +40,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ status: string; llm_provider: string; mock_mode: boolean }>("/api/health"),
+  health: () => request<HealthResponse>("/api/health"),
 
   analyze: (requirements_text: string) =>
     request<AnalyzeResponse>("/api/analyze", {

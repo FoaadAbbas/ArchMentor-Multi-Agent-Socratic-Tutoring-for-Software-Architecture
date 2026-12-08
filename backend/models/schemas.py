@@ -142,6 +142,7 @@ class AnalyzeResponse(BaseModel):
     report: MetricReport
     mentor_message: SocraticMessage
     llm_provider: str
+    llm_status: str = Field("mock", description="mock | untested | ok | failing (failing => rule-based fallback was used)")
 
 
 class RequirementsResponse(BaseModel):

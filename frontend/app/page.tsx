@@ -11,11 +11,13 @@ import NodeEditModal from "@/components/NodeEditModal";
 import RequirementsPanel from "@/components/RequirementsPanel";
 import { api } from "@/lib/api";
 import { SAMPLE_PROMPTS } from "@/lib/samples";
-import type { ArchitectureGraph, ArchNode, MetricReport, Requirements, SocraticMessage } from "@/lib/types";
+import type { ArchitectureGraph, ArchNode, LlmStatus, MetricReport, Requirements, SocraticMessage } from "@/lib/types";
 
 export default function Workspace() {
   const [dark, setDark] = useState(false);
   const [provider, setProvider] = useState<string | null>(null);
+  const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
+  const [llmError, setLlmError] = useState<string | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
   const [reqText, setReqText] = useState(SAMPLE_PROMPTS[0].text);
@@ -40,6 +42,8 @@ export default function Workspace() {
       .health()
       .then((h) => {
         setProvider(h.llm_provider);
+        setLlmStatus(h.llm_status);
+        setLlmError(h.last_error);
         setBackendOnline(true);
       })
       .catch(() => setBackendOnline(false));
@@ -74,6 +78,12 @@ export default function Workspace() {
       setHistory([{ iteration: res.report.iteration, health: res.report.health_score }]);
       setMessages([res.mentor_message]);
       setProvider(res.llm_provider);
+      setLlmStatus(res.llm_status);
+      if (res.llm_status === "failing") {
+        api.health().then((h) => setLlmError(h.last_error)).catch(() => undefined);
+      } else {
+        setLlmError(null);
+      }
       setHighlighted(res.mentor_message.focus_nodes ?? []);
       setDirty(false);
       setSession((s) => s + 1);
@@ -134,7 +144,14 @@ export default function Workspace() {
 
   return (
     <div className="flex min-h-screen flex-col xl:h-screen">
-      <Header dark={dark} onToggleTheme={toggleTheme} provider={provider} backendOnline={backendOnline} />
+      <Header
+        dark={dark}
+        onToggleTheme={toggleTheme}
+        provider={provider}
+        llmStatus={llmStatus}
+        lastError={llmError}
+        backendOnline={backendOnline}
+      />
 
       {error && (
         <div className="flex items-start justify-between gap-3 border-b border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">

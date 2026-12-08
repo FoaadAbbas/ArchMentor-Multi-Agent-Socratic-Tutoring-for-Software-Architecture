@@ -67,8 +67,10 @@ mentor = SocraticMentor(llm)
 
 
 @app.get("/api/health")
-def health() -> dict:
-    return {"status": "ok", "llm_provider": llm.describe(), "mock_mode": llm.is_mock}
+def health(probe: bool = False) -> dict:
+    """Provider info. `?probe=true` makes a tiny real LLM call so `llm_status` reflects reality."""
+    info = llm.probe() if probe else llm.status_info()
+    return {"status": "ok", **info}
 
 
 @app.post("/api/requirements", response_model=RequirementsResponse)
@@ -93,6 +95,7 @@ def analyze(req: AnalyzeRequest) -> AnalyzeResponse:
         report=report,
         mentor_message=message,
         llm_provider=llm.describe(),
+        llm_status=llm.status,
     )
 
 

@@ -115,6 +115,19 @@ export interface AnalyzeResponse {
   report: MetricReport;
   mentor_message: SocraticMessage;
   llm_provider: string;
+  llm_status: LlmStatus;
+}
+
+export type LlmStatus = "mock" | "untested" | "ok" | "failing";
+
+export interface HealthResponse {
+  status: string;
+  llm_provider: string;
+  llm_status: LlmStatus;
+  configured_model: string | null;
+  active_model: string | null;
+  last_error: string | null;
+  mock_mode: boolean;
 }
 
 export interface EvaluateResponse {
