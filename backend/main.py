@@ -43,11 +43,19 @@ app = FastAPI(
     version="1.0.0",
 )
 
-_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if o.strip()]
+# CORS: exact origins (comma-separated) plus an optional regex, e.g. to accept every
+# Vercel preview deployment: CORS_ORIGIN_REGEX=https://archmentor.*\.vercel\.app
+_origins = [
+    o.strip().rstrip("/")
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if o.strip()
+]
+_origin_regex = os.getenv("CORS_ORIGIN_REGEX", "").strip() or None
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
-    allow_credentials=True,
+    allow_origin_regex=_origin_regex,
+    allow_credentials=False,  # the API is stateless and uses no cookies
     allow_methods=["*"],
     allow_headers=["*"],
 )

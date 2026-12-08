@@ -100,6 +100,39 @@ python -m pytest -v
 
 ---
 
+## ☁️ Deploying (free): Render + Vercel
+
+The backend goes to **Render** and the frontend to **Vercel**; both deploy from this GitHub repo.
+
+### 1. Backend on Render
+1. Push the repository to GitHub.
+2. Render dashboard → **New → Blueprint** → pick this repo. Render reads [`render.yaml`](render.yaml)
+   (root dir `backend`, start command `uvicorn main:app --host 0.0.0.0 --port $PORT`, health check `/api/health`).
+3. When prompted, fill in the secret variables:
+   * `CORS_ORIGINS` – your Vercel URL, e.g. `https://archmentor.vercel.app` (you can set it after step 2 below)
+   * `GEMINI_API_KEY` / `OPENAI_API_KEY` – optional; leave empty to run in mock mode
+4. Check `https://<your-service>.onrender.com/api/health` → `{"status":"ok", ...}`.
+
+### 2. Frontend on Vercel
+1. Vercel dashboard → **Add New → Project** → import this repo.
+2. Set **Root Directory** to `frontend` (framework is auto-detected as Next.js).
+3. Add the environment variable `NEXT_PUBLIC_API_URL=https://<your-service>.onrender.com` → **Deploy**.
+4. Copy the production URL into Render's `CORS_ORIGINS` (Render redeploys automatically).
+
+> [!WARNING]
+> Render's free tier sleeps after ~15 minutes without traffic; the first request then takes ~30–60 s.
+> Open the app a minute before a demo. `NEXT_PUBLIC_API_URL` is baked in at build time, so redeploy
+> the frontend on Vercel if you change it.
+
+`CORS_ORIGIN_REGEX` (preset in `render.yaml` to `https://.*\.vercel\.app`) also allows Vercel preview
+deployments; narrow it to e.g. `https://archmentor.*\.vercel\.app` if you prefer.
+
+**Quick alternative:** run `start.bat` locally and share port 3000 through a tunnel (`cloudflared tunnel --url http://localhost:3000`
+or `ngrok http 3000`). Note that the browser then calls the backend at `localhost:8000`, so this only works on your own machine
+unless you tunnel the backend too and set `NEXT_PUBLIC_API_URL` accordingly.
+
+---
+
 ## 🤖 LLM configuration (`backend/.env`)
 
 | `LLM_PROVIDER` | Required variables | Notes |

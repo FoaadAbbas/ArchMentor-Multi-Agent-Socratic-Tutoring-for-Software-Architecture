@@ -1,0 +1,25 @@
+# Render Blueprint for the ArchMentor backend (FastAPI).
+# Render dashboard -> New -> Blueprint -> select this repository.
+services:
+  - type: web
+    name: archmentor-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: LLM_PROVIDER
+        value: auto            # mock mode unless an API key below is set
+      - key: GEMINI_API_KEY
+        sync: false            # optional - enter in the dashboard (kept secret)
+      - key: OPENAI_API_KEY
+        sync: false            # optional
+      - key: CORS_ORIGINS
+        sync: false            # e.g. https://archmentor.vercel.app
+      - key: CORS_ORIGIN_REGEX
+        value: https://.*\.vercel\.app   # accepts Vercel preview URLs; narrow it to your project name if you like

@@ -16,7 +16,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
     });
   } catch {
-    throw new Error(`Cannot reach the ArchMentor backend at ${API_URL}. Is uvicorn running?`);
+    const local = /localhost|127\.0\.0\.1/.test(API_URL);
+    throw new Error(
+      local
+        ? `Cannot reach the ArchMentor backend at ${API_URL}. Is uvicorn running?`
+        : `Cannot reach the ArchMentor backend at ${API_URL}. If it is hosted on a free tier it may be waking up — please retry in ~30 seconds.`,
+    );
   }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
