@@ -1,0 +1,56 @@
+import type {
+  AnalyzeResponse,
+  ArchitectureGraph,
+  EvaluateResponse,
+  MetricReport,
+  SocraticMessage,
+} from "./types";
+
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      headers: { "Content-Type": "application/json" },
+      ...init,
+    });
+  } catch {
+    throw new Error(`Cannot reach the ArchMentor backend at ${API_URL}. Is uvicorn running?`);
+  }
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (body?.detail) {
+        detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail, null, 1);
+      }
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => request<{ status: string; llm_provider: string; mock_mode: boolean }>("/api/health"),
+
+  analyze: (requirements_text: string) =>
+    request<AnalyzeResponse>("/api/analyze", {
+      method: "POST",
+      body: JSON.stringify({ requirements_text }),
+    }),
+
+  evaluate: (architecture: ArchitectureGraph, previous_report: MetricReport | null, history: SocraticMessage[]) =>
+    request<EvaluateResponse>("/api/evaluate", {
+      method: "POST",
+      body: JSON.stringify({ architecture, previous_report, history }),
+    }),
+
+  chat: (architecture: ArchitectureGraph, report: MetricReport, history: SocraticMessage[], message: string) =>
+    request<{ mentor_message: SocraticMessage }>("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ architecture, report, history, message }),
+    }),
+};

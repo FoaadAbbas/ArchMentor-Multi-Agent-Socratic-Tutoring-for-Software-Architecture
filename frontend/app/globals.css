@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+html,
+body {
+  @apply h-full bg-slate-100 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-50;
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900;
+  }
+  .card-title {
+    @apply text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-indigo-600 text-white hover:bg-indigo-500;
+  }
+  .btn-success {
+    @apply btn bg-emerald-600 text-white hover:bg-emerald-500;
+  }
+  .btn-ghost {
+    @apply btn border border-slate-300 bg-white text-slate-800 hover:bg-slate-100
+      dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700;
+  }
+  .btn-danger {
+    @apply btn border border-red-300 bg-white text-red-700 hover:bg-red-50
+      dark:border-red-800 dark:bg-slate-800 dark:text-red-300 dark:hover:bg-red-950;
+  }
+  .input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400
+      focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30
+      dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500;
+  }
+  .label {
+    @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300;
+  }
+  .badge {
+    @apply inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide;
+  }
+  .metric-table {
+    @apply w-full border-collapse text-sm;
+  }
+  .metric-table th {
+    @apply border-b border-slate-200 px-2 py-2 text-center text-xs font-bold uppercase tracking-wide text-slate-600
+      dark:border-slate-700 dark:text-slate-300;
+  }
+  .metric-table td {
+    @apply border-b border-slate-100 px-2 py-1.5 text-center tabular-nums dark:border-slate-800;
+  }
+}
+
+/* ---------- React Flow theming ---------- */
+.react-flow__attribution {
+  @apply bg-transparent text-[10px] opacity-60;
+}
+.dark .react-flow__controls {
+  @apply shadow-none;
+}
+.dark .react-flow__controls-button {
+  @apply border-slate-700 bg-slate-800 fill-slate-100 text-slate-100 hover:bg-slate-700;
+}
+.dark .react-flow__minimap {
+  @apply bg-slate-900;
+}
+.react-flow__edge-textbg {
+  @apply fill-white dark:fill-slate-900;
+}
+.react-flow__edge-text {
+  @apply fill-slate-600 text-[10px] dark:fill-slate-300;
+}
+
+/* thin scrollbars */
+.scroll-thin {
+  scrollbar-width: thin;
+}
