@@ -9,6 +9,8 @@ interface Props {
   onSend: (text: string) => void;
   sending: boolean;
   enabled: boolean;
+  dirty?: boolean;
+  onReEvaluate?: () => void;
 }
 
 const STRATEGY_LABEL: Record<string, string> = {
@@ -38,7 +40,7 @@ function Rich({ text }: { text: string }) {
   );
 }
 
-export default function MentorChat({ messages, onSend, sending, enabled }: Props) {
+export default function MentorChat({ messages, onSend, sending, enabled, dirty, onReEvaluate }: Props) {
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -87,6 +89,14 @@ export default function MentorChat({ messages, onSend, sending, enabled }: Props
         {sending && <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Mentor is thinking…</div>}
         <div ref={endRef} />
       </div>
+      {dirty && onReEvaluate && (
+        <div className="flex items-center justify-between gap-2 border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-100">
+          <span>You edited the graph — mentor still sees the previous metrics.</span>
+          <button type="button" className="btn-success shrink-0 !px-2 !py-1 text-[11px]" onClick={onReEvaluate}>
+            ↻ Re-Evaluate
+          </button>
+        </div>
+      )}
       <div className="flex gap-2 border-t border-slate-200 p-3 dark:border-slate-800">
         <input
           className="input"

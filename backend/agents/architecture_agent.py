@@ -33,10 +33,11 @@ graph. Return ONLY a JSON object of the form:
   "edges": [ { "source": "node_id", "target": "node_id",
                "relation": "imports" | "props" | "uses_hook" | "context" | "api_call" } ]
 }
-Rules: an edge means "source depends on target". Use 10-22 nodes. Pages use hooks/components,
-hooks use services or contexts, services call api routes. Responsibilities must use concrete
-domain words (e.g. "Calculate cart totals"), because cohesion is computed from shared domain
-terms. This is a realistic first draft for a student to refine, not a perfect design."""
+Rules: an edge means "source depends on target". Use 8-16 nodes. Pages use hooks/components,
+hooks use services or contexts, services call api routes. Each node should list 2-4 concrete
+responsibilities (unless a realistic busy component naturally accumulates more) using domain
+words (e.g. "Calculate cart totals"), because cohesion is computed from shared domain terms.
+This is a realistic first draft with natural trade-offs for a student to refine, not a perfect design."""
 
 _TYPE_ALIASES = {
     "page": "page", "route": "page", "screen": "page", "layout": "page",

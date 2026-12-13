@@ -18,7 +18,9 @@ services:
       - key: GEMINI_API_KEY
         sync: false            # optional - enter in the dashboard (kept secret)
       - key: GEMINI_MODEL
-        value: gemini-4-neon   # auto-switches to an available model if this one is retired
+        value: gemini-4-neon   # auto-switches to an available model if this one is unavailable
+      - key: GROQ_API_KEY
+        sync: false            # optional free-tier alternative (llama-3.3-70b-versatile)
       - key: OPENAI_API_KEY
         sync: false            # optional
       - key: CORS_ORIGINS

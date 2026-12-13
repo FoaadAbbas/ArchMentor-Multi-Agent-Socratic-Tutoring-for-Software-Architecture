@@ -2,13 +2,15 @@
 
 Supported providers (selected through environment variables, see ``.env.example``):
 
-* ``gemini``  - Google Gemini REST API      (GEMINI_API_KEY, GEMINI_MODEL)
-* ``openai``  - OpenAI-compatible REST API  (OPENAI_API_KEY, OPENAI_MODEL, OPENAI_BASE_URL)
-* ``ollama``  - local Ollama server         (OLLAMA_BASE_URL, OLLAMA_MODEL)
-* ``mock``    - no network; agents fall back to their deterministic rule-based logic
+* ``gemini``     - Google Gemini REST API      (GEMINI_API_KEY, GEMINI_MODEL)
+* ``groq``       - Groq OpenAI-compatible API  (GROQ_API_KEY, GROQ_MODEL)
+* ``openai``     - OpenAI-compatible REST API  (OPENAI_API_KEY, OPENAI_MODEL, OPENAI_BASE_URL)
+* ``openrouter`` - OpenRouter REST API         (OPENROUTER_API_KEY, OPENROUTER_MODEL)
+* ``ollama``     - local Ollama server         (OLLAMA_BASE_URL, OLLAMA_MODEL)
+* ``mock``       - no network; agents fall back to their deterministic rule-based logic
 
-``LLM_PROVIDER=auto`` (default) picks Gemini if a Gemini key is present, then OpenAI,
-otherwise mock mode -- so the application is runnable with zero configuration.
+``LLM_PROVIDER=auto`` (default) checks GEMINI_API_KEY -> GROQ_API_KEY -> OPENAI_API_KEY ->
+OPENROUTER_API_KEY -> mock, so the application is runnable with zero configuration.
 Plain ``httpx`` is used instead of vendor SDKs to keep the dependency footprint small.
 """
 
@@ -34,6 +36,20 @@ except ImportError:  # pragma: no cover
 
 logger = logging.getLogger("archmentor.llm")
 
+_PROVIDER_BASE_URLS = {
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
+    "groq": "https://api.groq.com/openai/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
+
+_PROVIDER_DEFAULT_MODELS = {
+    "gemini": "gemini-4-neon",
+    "groq": "llama-3.3-70b-versatile",
+    "openai": "gpt-4o-mini",
+    "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
+    "ollama": "llama3.1",
+}
+
 
 class LLMError(RuntimeError):
     """Raised when the configured provider fails or returns unusable output."""
@@ -52,36 +68,81 @@ class LLMConfig:
     def from_env(cls) -> "LLMConfig":
         requested = os.getenv("LLM_PROVIDER", "auto").strip().lower()
         gemini_key = os.getenv("GEMINI_API_KEY", "").strip() or None
+        groq_key = os.getenv("GROQ_API_KEY", "").strip() or None
         openai_key = os.getenv("OPENAI_API_KEY", "").strip() or None
+        openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip() or None
 
         provider = requested
         if requested == "auto":
-            provider = "gemini" if gemini_key else "openai" if openai_key else "mock"
-        if provider == "gemini" and not gemini_key:
-            logger.warning("LLM_PROVIDER=gemini but GEMINI_API_KEY is empty -> mock mode")
+            if gemini_key:
+                provider = "gemini"
+            elif groq_key:
+                provider = "groq"
+            elif openai_key:
+                provider = "openai"
+            elif openrouter_key:
+                provider = "openrouter"
+            else:
+                provider = "mock"
+
+        key_map = {
+            "gemini": gemini_key,
+            "groq": groq_key,
+            "openai": openai_key,
+            "openrouter": openrouter_key,
+        }
+        if provider in key_map and not key_map[provider]:
+            logger.warning("LLM_PROVIDER=%s but its API key is empty -> mock mode", provider)
             provider = "mock"
-        if provider == "openai" and not openai_key:
-            logger.warning("LLM_PROVIDER=openai but OPENAI_API_KEY is empty -> mock mode")
-            provider = "mock"
-        if provider not in {"gemini", "openai", "ollama", "mock"}:
+        if provider not in {"gemini", "groq", "openai", "openrouter", "ollama", "mock"}:
             logger.warning("Unknown LLM_PROVIDER '%s' -> mock mode", requested)
             provider = "mock"
 
         temperature = float(os.getenv("LLM_TEMPERATURE", "0.4"))
         timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
         if provider == "gemini":
-            # If this model is retired, the client auto-discovers a current one (see _resolve_gemini_model).
-            return cls(provider, os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon", gemini_key,
-                       "https://generativelanguage.googleapis.com/v1beta", temperature, timeout)
+            model = os.getenv("GEMINI_MODEL", _PROVIDER_DEFAULT_MODELS["gemini"]).strip() or _PROVIDER_DEFAULT_MODELS["gemini"]
+            return cls(provider, model, gemini_key, _PROVIDER_BASE_URLS["gemini"], temperature, timeout)
+        if provider == "groq":
+            model = os.getenv("GROQ_MODEL", _PROVIDER_DEFAULT_MODELS["groq"]).strip() or _PROVIDER_DEFAULT_MODELS["groq"]
+            return cls(provider, model, groq_key, _PROVIDER_BASE_URLS["groq"], temperature, timeout)
         if provider == "openai":
-            return cls(provider, os.getenv("OPENAI_MODEL", "gpt-4o-mini"), openai_key,
-                       os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
-                       temperature, timeout)
+            model = os.getenv("OPENAI_MODEL", _PROVIDER_DEFAULT_MODELS["openai"]).strip() or _PROVIDER_DEFAULT_MODELS["openai"]
+            base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            return cls(provider, model, openai_key, base_url, temperature, timeout)
+        if provider == "openrouter":
+            model = os.getenv("OPENROUTER_MODEL", _PROVIDER_DEFAULT_MODELS["openrouter"]).strip() or _PROVIDER_DEFAULT_MODELS["openrouter"]
+            return cls(provider, model, openrouter_key, _PROVIDER_BASE_URLS["openrouter"], temperature, timeout)
         if provider == "ollama":
-            return cls(provider, os.getenv("OLLAMA_MODEL", "llama3.1"), None,
-                       os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/"),
-                       temperature, timeout)
+            model = os.getenv("OLLAMA_MODEL", _PROVIDER_DEFAULT_MODELS["ollama"]).strip() or _PROVIDER_DEFAULT_MODELS["ollama"]
+            base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+            return cls(provider, model, None, base_url, temperature, timeout)
         return cls("mock", "rule-based", None, None, temperature, timeout)
+
+    @classmethod
+    def from_override(
+        cls, provider: str, api_key: Optional[str] = None, model: Optional[str] = None
+    ) -> "LLMConfig":
+        """Build a request-scoped config from explicit BYOK headers."""
+        clean_provider = (provider or "").strip().lower()
+        clean_key = (api_key or "").strip() or None
+        clean_model = (model or "").strip() or None
+        temperature = float(os.getenv("LLM_TEMPERATURE", "0.4"))
+        timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
+
+        if clean_provider == "mock":
+            return cls("mock", "rule-based", None, None, temperature, timeout)
+        if clean_provider not in {"gemini", "groq", "openai", "openrouter"}:
+            raise ValueError(f"Unsupported LLM override provider: '{provider}'")
+        if not clean_key:
+            raise ValueError(f"API key is required for provider '{clean_provider}'")
+
+        chosen_model = clean_model or _PROVIDER_DEFAULT_MODELS[clean_provider]
+        if clean_provider == "openai":
+            base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        else:
+            base_url = _PROVIDER_BASE_URLS[clean_provider]
+        return cls(clean_provider, chosen_model, clean_key, base_url, temperature, timeout)
 
 
 class LLMClient:
@@ -94,11 +155,13 @@ class LLMClient:
         self.last_ok: Optional[float] = None
         self.last_error: Optional[str] = None
         self.last_error_at: Optional[float] = None
-        self._model_resolved = False
-        # Circuit breaker: after a failure, skip the LLM for a while so requests fall back instantly
-        # instead of waiting for another timeout on every agent call.
+        # Circuit breaker & per-model fallback state
         self.cooldown_seconds = float(os.getenv("LLM_COOLDOWN_SECONDS", "60"))
         self._cooldown_until = 0.0
+        self._model_cooldowns: Dict[str, float] = {}
+        self._gemini_candidates: Optional[List[str]] = None
+        self._gemini_candidates_at: float = 0.0
+        self.last_tried: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------ #
     @property
@@ -110,7 +173,7 @@ class LLMClient:
         return self.config.provider == "mock"
 
     def describe(self) -> str:
-        """Human-friendly label, e.g. 'Gemini 4 Neon' for gemini-4-neon."""
+        """Human-friendly label, e.g. 'Gemini 4 Neon' or 'Groq · llama-3.3-70b-versatile'."""
         if self.is_mock:
             return "mock (rule-based)"
         return friendly_model_name(self.provider, self.config.model)
@@ -133,6 +196,7 @@ class LLMClient:
             "configured_model": None if self.is_mock else self.configured_model,
             "active_model": None if self.is_mock else self.config.model,
             "last_error": self.last_error if self.status == "failing" else None,
+            "tried_models": self.last_tried[-6:],
             "mock_mode": self.is_mock,
         }
 
@@ -151,36 +215,138 @@ class LLMClient:
             raise LLMError("Mock mode: no LLM configured")
         if not force and time.time() < self._cooldown_until:
             raise LLMError(f"{self.provider} skipped: cooling down after a recent failure")
+
+        if self.provider != "gemini":
+            return self._complete_single(system, prompt, json_mode)
+        return self._complete_gemini_with_fallback(system, prompt, json_mode, force)
+
+    def _complete_single(self, system: str, prompt: str, json_mode: bool) -> str:
         try:
             text = self._dispatch(system, prompt, json_mode)
-        except httpx.HTTPStatusError as exc:
-            # Retired / unknown Gemini model -> discover a supported one once, then retry.
-            if (
-                self.provider == "gemini"
-                and exc.response.status_code == 404
-                and not self._model_resolved
-                and self._resolve_gemini_model()
-            ):
-                try:
-                    text = self._dispatch(system, prompt, json_mode)
-                except (httpx.HTTPError, KeyError, IndexError, TypeError) as retry_exc:
-                    raise self._fail(f"{self.provider} request failed: {_describe_http_error(retry_exc)}") from retry_exc
-            else:
-                raise self._fail(f"{self.provider} request failed: {_describe_http_error(exc)}") from exc
         except httpx.HTTPError as exc:
-            raise self._fail(f"{self.provider} request failed: {exc}") from exc
+            msg = f"{self.provider} request failed: {_describe_http_error(exc)}"
+            self.last_tried = [{"model": self.config.model, "ok": False, "error": msg}]
+            raise self._fail(msg) from exc
         except (KeyError, IndexError, TypeError) as exc:
-            raise self._fail(f"{self.provider} returned an unexpected payload: {exc}") from exc
-        self.last_ok = time.time()
-        self._cooldown_until = 0.0
+            msg = f"{self.provider} returned an unexpected payload: {exc}"
+            self.last_tried = [{"model": self.config.model, "ok": False, "error": msg}]
+            raise self._fail(msg) from exc
+        self._mark_ok(self.config.model)
+        self.last_tried = [{"model": self.config.model, "ok": True, "error": None}]
         return text
 
-    def _dispatch(self, system: str, prompt: str, json_mode: bool) -> str:
+    def _complete_gemini_with_fallback(
+        self, system: str, prompt: str, json_mode: bool, force: bool
+    ) -> str:
+        now = time.time()
+        current = self.config.model
+        tried: List[Dict[str, Any]] = []
+
+        # If current model is not cooling down (or probe forced it), try it first.
+        if force or self._model_cooldowns.get(current, 0.0) <= now:
+            try:
+                text = self._dispatch(system, prompt, json_mode, model_override=current)
+                self._mark_ok(current)
+                self.last_tried = [{"model": current, "ok": True, "error": None}]
+                return text
+            except httpx.HTTPStatusError as exc:
+                err_msg = _describe_http_error(exc)
+                status = exc.response.status_code
+                tried.append({"model": current, "ok": False, "error": err_msg})
+                if status not in {404, 429, 503}:
+                    self.last_tried = tried
+                    raise self._fail(f"gemini request failed: {err_msg}") from exc
+                self._put_model_on_cooldown(current, status, err_msg)
+            except httpx.TimeoutException as exc:
+                err_msg = str(exc) or "request timed out"
+                tried.append({"model": current, "ok": False, "error": err_msg})
+                self._model_cooldowns[current] = time.time() + self.cooldown_seconds
+            except httpx.HTTPError as exc:
+                err_msg = _describe_http_error(exc)
+                self.last_tried = [{"model": current, "ok": False, "error": err_msg}]
+                raise self._fail(f"gemini request failed: {err_msg}") from exc
+            except (KeyError, IndexError, TypeError) as exc:
+                err_msg = f"gemini returned an unexpected payload: {exc}"
+                self.last_tried = [{"model": current, "ok": False, "error": err_msg}]
+                raise self._fail(err_msg) from exc
+
+        # Build up to 5 alternative models not currently on cooldown.
+        candidates = self._list_gemini_candidates()
+        now = time.time()
+        tried_names = {t["model"] for t in tried} | {current}
+        available = [
+            m for m in candidates
+            if m not in tried_names and self._model_cooldowns.get(m, 0.0) <= now
+        ]
+        batch = available[:5]
+        # Ensure at least one flash-lite model is in the batch if available (often has separate free quota).
+        if not any("lite" in m.lower() for m in batch):
+            lite = next((m for m in available[5:] if "lite" in m.lower()), None)
+            if lite:
+                if len(batch) >= 5:
+                    batch = [*batch[:4], lite]
+                else:
+                    batch.append(lite)
+
+        fallback_timeout = min(self.config.timeout, 15.0)
+        for alt in batch:
+            try:
+                text = self._dispatch(
+                    system, prompt, json_mode, model_override=alt, timeout_override=fallback_timeout
+                )
+                logger.warning(
+                    "Gemini model '%s' unavailable; switching to '%s'. Set GEMINI_MODEL to pin a model.",
+                    current, alt,
+                )
+                self.config.model = alt
+                self._mark_ok(alt)
+                tried.append({"model": alt, "ok": True, "error": None})
+                self.last_tried = tried
+                return text
+            except httpx.HTTPStatusError as exc:
+                err_msg = _describe_http_error(exc)
+                status = exc.response.status_code
+                tried.append({"model": alt, "ok": False, "error": err_msg})
+                if status in {401, 403}:
+                    self.last_tried = tried
+                    raise self._fail(f"gemini request failed: {err_msg}") from exc
+                self._put_model_on_cooldown(alt, status, err_msg)
+            except httpx.TimeoutException as exc:
+                err_msg = str(exc) or "request timed out"
+                tried.append({"model": alt, "ok": False, "error": err_msg})
+                self._model_cooldowns[alt] = time.time() + self.cooldown_seconds
+            except (httpx.HTTPError, KeyError, IndexError, TypeError) as exc:
+                err_msg = _describe_http_error(exc)
+                tried.append({"model": alt, "ok": False, "error": err_msg})
+
+        self.last_tried = tried
+        last_err = tried[-1]["error"] if tried else "No Gemini models available"
+        raise self._fail(f"gemini request failed: {last_err}")
+
+    def _put_model_on_cooldown(self, model: str, status: int, err_msg: str) -> None:
+        long_ban = status == 404 or "limit: 0" in err_msg.lower()
+        duration = 300.0 if long_ban else self.cooldown_seconds
+        self._model_cooldowns[model] = time.time() + duration
+
+    def _mark_ok(self, model: str) -> None:
+        self.last_ok = time.time()
+        self.last_error = None
+        self._cooldown_until = 0.0
+        self._model_cooldowns.pop(model, None)
+
+    def _dispatch(
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool,
+        model_override: Optional[str] = None,
+        timeout_override: Optional[float] = None,
+    ) -> str:
         if self.provider == "gemini":
-            return self._gemini(system, prompt, json_mode)
-        if self.provider == "openai":
-            return self._openai(system, prompt, json_mode)
-        return self._ollama(system, prompt, json_mode)
+            return self._gemini(system, prompt, json_mode, model_override, timeout_override)
+        if self.provider in {"openai", "groq", "openrouter"}:
+            return self._openai(system, prompt, json_mode, model_override, timeout_override)
+        return self._ollama(system, prompt, json_mode, model_override, timeout_override)
 
     def _fail(self, message: str) -> LLMError:
         self.last_error = message
@@ -189,40 +355,45 @@ class LLMClient:
         logger.warning(message)
         return LLMError(message)
 
-    def _resolve_gemini_model(self) -> bool:
-        """Pick a currently available Gemini model (prefers 'flash') when the configured one is gone."""
-        self._model_resolved = True
+    def _list_gemini_candidates(self) -> List[str]:
+        now = time.time()
+        if self._gemini_candidates is not None and (now - self._gemini_candidates_at) < 600.0:
+            return self._gemini_candidates
         cfg = self.config
         try:
             resp = httpx.get(
                 f"{cfg.base_url}/models",
                 headers={"x-goog-api-key": cfg.api_key or ""},
                 params={"pageSize": 200},
-                timeout=cfg.timeout,
+                timeout=min(cfg.timeout, 10.0),
             )
             resp.raise_for_status()
             models = resp.json().get("models", [])
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Could not list Gemini models: %s", exc)
-            return False
-        chosen = pick_gemini_model(models)
-        if not chosen:
+            return []
+        ranked = rank_gemini_models(models)
+        if not ranked:
             logger.warning("No Gemini model supporting generateContent was found for this key")
-            return False
-        logger.warning(
-            "Gemini model '%s' is unavailable; switching to '%s'. Set GEMINI_MODEL to pin a model.",
-            cfg.model, chosen,
-        )
-        cfg.model = chosen
-        return True
+        self._gemini_candidates = ranked
+        self._gemini_candidates_at = now
+        return ranked
 
     def complete_json(self, system: str, prompt: str, force: bool = False) -> Dict[str, Any]:
         raw = self.complete(system, prompt, json_mode=True, force=force)
         return extract_json(raw)
 
     # ------------------------------------------------------------------ #
-    def _gemini(self, system: str, prompt: str, json_mode: bool) -> str:
+    def _gemini(
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool,
+        model_override: Optional[str] = None,
+        timeout_override: Optional[float] = None,
+    ) -> str:
         cfg = self.config
+        model = model_override or cfg.model
         body: Dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -231,19 +402,30 @@ class LLMClient:
         if json_mode:
             body["generationConfig"]["responseMimeType"] = "application/json"
         resp = httpx.post(
-            f"{cfg.base_url}/models/{cfg.model}:generateContent",
+            f"{cfg.base_url}/models/{model}:generateContent",
             headers={"x-goog-api-key": cfg.api_key or "", "Content-Type": "application/json"},
             json=body,
-            timeout=cfg.timeout,
+            timeout=timeout_override or cfg.timeout,
         )
         resp.raise_for_status()
         parts = resp.json()["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)
 
-    def _openai(self, system: str, prompt: str, json_mode: bool) -> str:
+    def _openai(
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool,
+        model_override: Optional[str] = None,
+        timeout_override: Optional[float] = None,
+    ) -> str:
         cfg = self.config
+        headers = {"Authorization": f"Bearer {cfg.api_key}"}
+        if self.provider == "openrouter":
+            headers["HTTP-Referer"] = "https://archmentor-theta.vercel.app"
+            headers["X-Title"] = "ArchMentor"
         body: Dict[str, Any] = {
-            "model": cfg.model,
+            "model": model_override or cfg.model,
             "temperature": cfg.temperature,
             "messages": [
                 {"role": "system", "content": system},
@@ -254,17 +436,24 @@ class LLMClient:
             body["response_format"] = {"type": "json_object"}
         resp = httpx.post(
             f"{cfg.base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {cfg.api_key}"},
+            headers=headers,
             json=body,
-            timeout=cfg.timeout,
+            timeout=timeout_override or cfg.timeout,
         )
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"]
 
-    def _ollama(self, system: str, prompt: str, json_mode: bool) -> str:
+    def _ollama(
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool,
+        model_override: Optional[str] = None,
+        timeout_override: Optional[float] = None,
+    ) -> str:
         cfg = self.config
         body: Dict[str, Any] = {
-            "model": cfg.model,
+            "model": model_override or cfg.model,
             "stream": False,
             "options": {"temperature": cfg.temperature},
             "messages": [
@@ -274,28 +463,35 @@ class LLMClient:
         }
         if json_mode:
             body["format"] = "json"
-        resp = httpx.post(f"{cfg.base_url}/api/chat", json=body, timeout=cfg.timeout)
+        resp = httpx.post(
+            f"{cfg.base_url}/api/chat",
+            json=body,
+            timeout=timeout_override or cfg.timeout,
+        )
         resp.raise_for_status()
         return resp.json()["message"]["content"]
 
 
 def friendly_model_name(provider: str, model: str) -> str:
-    """'gemini-4-neon' -> 'Gemini 4 Neon'; other providers keep 'provider:model'."""
+    """'gemini-4-neon' -> 'Gemini 4 Neon'; groq/openrouter show provider · model."""
     if provider == "gemini":
         words = [w for w in re.split(r"[-_\s]+", model.removeprefix("models/")) if w]
         return " ".join(w.capitalize() for w in words) or "Gemini"
+    if provider == "groq":
+        return f"Groq · {model}"
+    if provider == "openrouter":
+        return f"OpenRouter · {model}"
     return f"{provider}:{model}"
 
 
-_EXCLUDED_MODEL_WORDS = ("embedding", "embed", "aqa", "tts", "image", "vision", "audio", "live", "veo", "imagen", "learnlm", "gemma")
+_EXCLUDED_MODEL_WORDS = (
+    "embedding", "embed", "aqa", "tts", "image", "vision", "audio", "live",
+    "veo", "imagen", "learnlm", "gemma", "robotics", "computer-use", "deep-research",
+)
 
 
-def pick_gemini_model(models: List[Dict[str, Any]]) -> Optional[str]:
-    """Choose a text model from a Gemini `models.list` response.
-
-    Preference: supports generateContent, is a text model, contains 'flash' (fast/cheap),
-    is not a 'lite'/'preview'/'exp' variant; ties broken by the highest version number.
-    """
+def rank_gemini_models(models: List[Dict[str, Any]]) -> List[str]:
+    """Rank text models from a Gemini `models.list` response (best candidate first)."""
     candidates = []
     for m in models:
         name = str(m.get("name", "")).removeprefix("models/")
@@ -307,23 +503,36 @@ def pick_gemini_model(models: List[Dict[str, Any]]) -> Optional[str]:
             continue
         version = tuple(int(n) for n in re.findall(r"\d+", lowered)[:2]) or (0,)
         score = (
-            "flash" in lowered,
+            any(k in lowered for k in ("flash", "neon", "hydrogen")),
             "lite" not in lowered,
             not any(tag in lowered for tag in ("preview", "exp")),
             "latest" not in lowered,
             version,
         )
         candidates.append((score, name))
-    if not candidates:
-        return None
     candidates.sort(reverse=True)
-    return candidates[0][1]
+    return [name for _, name in candidates]
+
+
+def pick_gemini_model(models: List[Dict[str, Any]]) -> Optional[str]:
+    """Choose the top text model from a Gemini `models.list` response."""
+    ranked = rank_gemini_models(models)
+    return ranked[0] if ranked else None
 
 
 def _describe_http_error(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
-        detail = exc.response.text[:300].replace("\n", " ")
-        return f"HTTP {exc.response.status_code}: {detail}"
+        status = exc.response.status_code
+        try:
+            payload = exc.response.json()
+            msg = payload.get("error", {}).get("message")
+            if isinstance(msg, str) and msg.strip():
+                clean = " ".join(msg.split())[:600]
+                return f"HTTP {status}: {clean}"
+        except ValueError:
+            pass
+        text = " ".join(exc.response.text.split())[:600]
+        return f"HTTP {status}: {text}"
     return str(exc)
 
 

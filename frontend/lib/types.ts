@@ -120,6 +120,12 @@ export interface AnalyzeResponse {
 
 export type LlmStatus = "mock" | "untested" | "ok" | "failing";
 
+export interface TriedModel {
+  model: string;
+  ok: boolean;
+  error?: string | null;
+}
+
 export interface HealthResponse {
   status: string;
   llm_provider: string;
@@ -127,10 +133,27 @@ export interface HealthResponse {
   configured_model: string | null;
   active_model: string | null;
   last_error: string | null;
+  tried_models?: TriedModel[];
   mock_mode: boolean;
 }
 
 export interface EvaluateResponse {
   report: MetricReport;
   mentor_message: SocraticMessage;
+  llm_provider?: string | null;
+  llm_status?: LlmStatus | null;
+}
+
+export interface ChatResponse {
+  mentor_message: SocraticMessage;
+  llm_provider?: string | null;
+  llm_status?: LlmStatus | null;
+}
+
+export type OverrideProvider = "" | "gemini" | "groq" | "openai" | "openrouter" | "mock";
+
+export interface LlmOverride {
+  provider: OverrideProvider;
+  apiKey: string;
+  model: string;
 }

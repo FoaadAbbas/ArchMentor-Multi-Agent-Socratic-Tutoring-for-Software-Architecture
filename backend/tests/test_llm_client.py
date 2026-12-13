@@ -84,6 +84,7 @@ def test_cooldown_skips_llm_after_failure_and_probe_forces_retry(monkeypatch):
         raise httpx.ReadTimeout("The read operation timed out")
 
     monkeypatch.setattr(llm_client.httpx, "post", timeout_post)
+    monkeypatch.setattr(llm_client.httpx, "get", lambda url, **kw: _response(200, url, {"models": []}))
     client = gemini_client("gemini-4-neon")
     with pytest.raises(LLMError):
         client.complete("sys", "prompt")
@@ -95,3 +96,70 @@ def test_cooldown_skips_llm_after_failure_and_probe_forces_retry(monkeypatch):
     # the health probe bypasses the cooldown so it always reports reality
     client.probe()
     assert len(calls) == 2
+
+
+def test_429_quota_falls_back_to_working_flash_lite_model(monkeypatch):
+    calls = []
+
+    def fake_post(url, **kwargs):
+        calls.append(url)
+        if "gemini-4-neon:" in url:
+            return _response(429, url, {"error": {"message": "Quota exceeded, limit: 0"}})
+        if "gemini-3.5-flash:" in url:
+            return _response(429, url, {"error": {"message": "Rate limit exceeded"}})
+        if "gemini-3.5-flash-lite:" in url:
+            return _response(200, url, {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]})
+        return _response(429, url, {"error": {"message": "Quota exceeded"}})
+
+    monkeypatch.setattr(llm_client.httpx, "post", fake_post)
+    monkeypatch.setattr(llm_client.httpx, "get", lambda url, **kw: _response(200, url, {"models": MODELS}))
+
+    client = gemini_client("gemini-4-neon")
+    assert client.complete_json("sys", "prompt") == {"ok": True}
+    assert client.config.model == "gemini-3.5-flash-lite"
+    assert client.status == "ok"
+    info = client.status_info()
+    assert info["active_model"] == "gemini-3.5-flash-lite"
+    assert any(t["model"] == "gemini-4-neon" and not t["ok"] for t in info["tried_models"])
+    assert any(t["model"] == "gemini-3.5-flash-lite" and t["ok"] for t in info["tried_models"])
+
+
+def test_403_does_not_try_other_models(monkeypatch):
+    post_calls = []
+    get_calls = []
+
+    monkeypatch.setattr(
+        llm_client.httpx,
+        "post",
+        lambda url, **kw: (post_calls.append(url), _response(403, url, {"error": {"message": "API key not valid"}}))[1],
+    )
+    monkeypatch.setattr(
+        llm_client.httpx,
+        "get",
+        lambda url, **kw: (get_calls.append(url), _response(200, url, {"models": MODELS}))[1],
+    )
+
+    client = gemini_client("gemini-4-neon")
+    with pytest.raises(LLMError):
+        client.complete("sys", "prompt")
+    assert len(post_calls) == 1
+    assert len(get_calls) == 0
+
+
+def test_groq_and_openrouter_config_and_describe():
+    groq_cfg = LLMConfig.from_override("groq", "gsk_test_123")
+    assert groq_cfg.provider == "groq"
+    assert groq_cfg.base_url == "https://api.groq.com/openai/v1"
+    assert groq_cfg.model == "llama-3.3-70b-versatile"
+    assert LLMClient(groq_cfg).describe() == "Groq · llama-3.3-70b-versatile"
+
+    or_cfg = LLMConfig.from_override("openrouter", "sk-or-test", "google/gemma-2-9b-it:free")
+    assert or_cfg.provider == "openrouter"
+    assert or_cfg.base_url == "https://openrouter.ai/api/v1"
+    assert or_cfg.model == "google/gemma-2-9b-it:free"
+    assert LLMClient(or_cfg).describe() == "OpenRouter · google/gemma-2-9b-it:free"
+
+    with pytest.raises(ValueError):
+        LLMConfig.from_override("groq", "")
+    with pytest.raises(ValueError):
+        LLMConfig.from_override("unknown", "key")

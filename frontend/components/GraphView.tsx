@@ -114,14 +114,34 @@ interface Props {
   architecture: ArchitectureGraph | null;
   report: MetricReport | null;
   highlighted: string[];
+  layoutVersion: number;
   onNodeClick: (id: string) => void;
+  onConnectEdge: (source: string, target: string) => void;
+  onEdgeClick: (edgeIndex: number) => void;
   dark: boolean;
 }
 
-export default function GraphView({ architecture, report, highlighted, onNodeClick, dark }: Props) {
+export default function GraphView({
+  architecture,
+  report,
+  highlighted,
+  layoutVersion,
+  onNodeClick,
+  onConnectEdge,
+  onEdgeClick,
+  dark,
+}: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState<NodeData>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
   const dragged = useRef<Record<string, { x: number; y: number }>>({});
+  const lastLayoutVersion = useRef<number>(layoutVersion);
+
+  useEffect(() => {
+    if (lastLayoutVersion.current !== layoutVersion) {
+      dragged.current = {};
+      lastLayoutVersion.current = layoutVersion;
+    }
+  }, [layoutVersion]);
 
   const metricsById = useMemo(
     () => Object.fromEntries((report?.node_metrics || []).map((m) => [m.id, m])),
@@ -158,7 +178,7 @@ export default function GraphView({ architecture, report, highlighted, onNodeCli
 
     const neutral = dark ? "#94a3b8" : "#64748b";
     setEdges(
-      architecture.edges.map<Edge>((e, i) => {
+      architecture.edges.map<Edge<{ edgeIndex: number }>>((e, i) => {
         const key = `${e.source}->${e.target}`;
         const isCycle = cycleEdges.has(key);
         const isDrill = !isCycle && drillEdges.has(key) && e.relation === "props";
@@ -169,6 +189,8 @@ export default function GraphView({ architecture, report, highlighted, onNodeCli
           target: e.target,
           label: e.relation,
           animated: isCycle,
+          interactionWidth: 20,
+          data: { edgeIndex: i },
           style: {
             stroke: color,
             strokeWidth: isCycle || isDrill ? 2.5 : 1.4,
@@ -179,7 +201,7 @@ export default function GraphView({ architecture, report, highlighted, onNodeCli
         };
       }),
     );
-  }, [architecture, report, highlighted, metricsById, dark, setNodes, setEdges]);
+  }, [architecture, report, highlighted, layoutVersion, metricsById, dark, setNodes, setEdges]);
 
   if (!architecture) {
     return (
@@ -204,6 +226,15 @@ export default function GraphView({ architecture, report, highlighted, onNodeCli
         dragged.current[n.id] = n.position;
       }}
       onNodeClick={(_, n) => onNodeClick(n.id)}
+      onEdgeClick={(_, e) => {
+        const idx = (e.data as { edgeIndex?: number } | undefined)?.edgeIndex;
+        if (typeof idx === "number") onEdgeClick(idx);
+      }}
+      onConnect={(conn) => {
+        if (conn.source && conn.target && conn.source !== conn.target) {
+          onConnectEdge(conn.source, conn.target);
+        }
+      }}
       fitView
       fitViewOptions={{ padding: 0.15 }}
       minZoom={0.15}

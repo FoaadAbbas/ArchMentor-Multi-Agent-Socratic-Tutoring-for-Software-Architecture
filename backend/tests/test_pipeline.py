@@ -64,3 +64,44 @@ def test_guardrails_reject_solutions_and_keep_one_question():
     assert apply_guardrails("```tsx\nconst x = 1\n```") is None
     assert apply_guardrails("No question here.") is None
     assert apply_guardrails("Good point. Why does A import B? And what about C?") == "Good point. Why does A import B?"
+
+
+def test_byok_mock_header_override_on_api():
+    res_health = client.get("/api/health", headers={"X-LLM-Provider": "mock"})
+    assert res_health.status_code == 200
+    assert res_health.json()["llm_status"] == "mock"
+
+    res_analyze = client.post(
+        "/api/analyze",
+        json={"requirements_text": SAMPLE},
+        headers={"X-LLM-Provider": "mock"},
+    )
+    assert res_analyze.status_code == 200
+    assert res_analyze.json()["llm_status"] == "mock"
+
+    bad = client.get("/api/health", headers={"X-LLM-Provider": "groq"})
+    assert bad.status_code == 400
+
+
+def test_evaluate_and_chat_return_llm_status():
+    body = client.post("/api/analyze", json={"requirements_text": SAMPLE}).json()
+    ev = client.post("/api/evaluate", json={
+        "architecture": body["architecture"],
+        "previous_report": body["report"],
+        "history": [body["mentor_message"]],
+    })
+    assert ev.status_code == 200
+    ev_json = ev.json()
+    assert ev_json["llm_provider"] is not None
+    assert ev_json["llm_status"] == "mock"
+
+    ch = client.post("/api/chat", json={
+        "architecture": body["architecture"],
+        "report": body["report"],
+        "history": [body["mentor_message"]],
+        "message": "Should we split the services?",
+    })
+    assert ch.status_code == 200
+    ch_json = ch.json()
+    assert ch_json["llm_provider"] is not None
+    assert ch_json["llm_status"] == "mock"

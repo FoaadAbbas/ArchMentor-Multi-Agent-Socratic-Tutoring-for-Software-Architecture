@@ -162,6 +162,8 @@ class EvaluateRequest(BaseModel):
 class EvaluateResponse(BaseModel):
     report: MetricReport
     mentor_message: SocraticMessage
+    llm_provider: Optional[str] = None
+    llm_status: Optional[str] = None
 
 
 class ChatRequest(BaseModel):
@@ -173,3 +175,5 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     mentor_message: SocraticMessage
+    llm_provider: Optional[str] = None
+    llm_status: Optional[str] = None
