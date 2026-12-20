@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎓 ArchMentor
+# 🎓 S.A.G.E: Socratic Architecture Guidance Engine
 
 **AI-Driven, Multi-Agent Socratic Tutor for React / Next.js Software Architecture**
 
@@ -16,7 +16,7 @@ Bridging software-design theory and applied engineering through **deterministic 
 
 ## 📖 Overview
 
-Students type raw requirements → a 3-agent pipeline proposes a React/Next.js architecture graph →
+Students type raw requirements (or upload `.pdf`, `.docx`, `.txt`, `.md`, architecture `.json`, or diagram images) → a 3-agent pipeline proposes or parses a React/Next.js architecture graph →
 a **deterministic NetworkX engine** computes Cohesion, Coupling (Ca, Ce, I) and architectural smells →
 a **Socratic Mentor** asks *one* diagnostic question at a time (never the answer). The student edits the
 graph, re-evaluates, and watches the **Before → After delta** improve.
@@ -24,7 +24,7 @@ graph, re-evaluates, and watches the **Before → After delta** improve.
 ```mermaid
 graph TD
     User([Student]) -->|Raw requirements| A1
-    subgraph ArchMentor Backend
+    subgraph S.A.G.E Backend
         A1[Agent 1: Requirements Analyst] -->|Structured requirements| A2
         A2[Agent 2: Architecture Generator] -->|JSON graph| GE
         GE[(graph_engine.py - NetworkX)] -->|MetricReport + delta| A3

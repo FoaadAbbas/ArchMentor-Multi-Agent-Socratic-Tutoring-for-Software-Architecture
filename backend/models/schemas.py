@@ -143,6 +143,7 @@ class AnalyzeResponse(BaseModel):
     mentor_message: SocraticMessage
     llm_provider: str
     llm_status: str = Field("mock", description="mock | untested | ok | failing (failing => rule-based fallback was used)")
+    uploaded_files: List[str] = Field(default_factory=list)
 
 
 class RequirementsResponse(BaseModel):

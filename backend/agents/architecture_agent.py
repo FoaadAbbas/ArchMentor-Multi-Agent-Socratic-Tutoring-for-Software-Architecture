@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.llm_client import LLMClient, LLMError, get_llm_client
 from agents.requirements_agent import requirements_to_prompt
 from models.schemas import ArchEdge, ArchitectureGraph, ArchNode, Requirements
 
-logger = logging.getLogger("archmentor.agents.architecture")
+logger = logging.getLogger("sage.agents.architecture")
 
-SYSTEM_PROMPT = """You are the Architecture Generator agent of ArchMentor. From structured
+SYSTEM_PROMPT = """You are the Architecture Generator agent of S.A.G.E (Socratic Architecture Guidance Engine). From structured
 requirements, propose an initial React / Next.js (App Router) front-end architecture as a JSON
 graph. Return ONLY a JSON object of the form:
 {
@@ -60,12 +60,24 @@ class ArchitectureAgent:
     def __init__(self, llm: Optional[LLMClient] = None) -> None:
         self.llm = llm or get_llm_client()
 
-    def generate(self, reqs: Requirements) -> ArchitectureGraph:
+    def generate(
+        self,
+        reqs: Requirements,
+        student_notes: Optional[str] = None,
+        images: Optional[List[Tuple[str, str]]] = None,
+    ) -> ArchitectureGraph:
         if not self.llm.is_mock:
             try:
-                data = self.llm.complete_json(
-                    SYSTEM_PROMPT, f"Structured requirements:\n{requirements_to_prompt(reqs)}"
-                )
+                user_prompt = f"Structured requirements:\n{requirements_to_prompt(reqs)}"
+                if (student_notes and student_notes.strip()) or images:
+                    if student_notes and student_notes.strip():
+                        user_prompt += f"\n\nStudent input / uploaded files:\n{student_notes.strip()}"
+                    user_prompt += (
+                        "\n\nIf the student already proposed specific modules, layers, or splits in their "
+                        "notes or attached diagram, faithfully model THEIR proposed architecture into the "
+                        "JSON graph (preserving any flaws/trade-offs so the metrics engine can evaluate their design)."
+                    )
+                data = self.llm.complete_json(SYSTEM_PROMPT, user_prompt, images=images)
                 arch = coerce_architecture(data)
                 if len(arch.nodes) >= 3:
                     return arch

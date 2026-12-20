@@ -1,13 +1,14 @@
-"""ArchMentor FastAPI application.
+"""S.A.G.E (Socratic Architecture Guidance Engine) FastAPI application.
 
 Endpoints
 ---------
-GET  /api/health        provider info (?probe=true tests a real call)
-POST /api/requirements  Agent 1 only
-POST /api/architecture  Agent 2 only
-POST /api/analyze       full pipeline: Agent 1 -> Agent 2 -> graph engine -> Agent 3
-POST /api/evaluate      re-evaluate an edited architecture (+ delta) and get the next question
-POST /api/chat          continue the Socratic dialogue
+GET  /api/health          provider info (?probe=true tests a real call)
+POST /api/requirements    Agent 1 only
+POST /api/architecture    Agent 2 only
+POST /api/analyze         full pipeline: Agent 1 -> Agent 2 -> graph engine -> Agent 3
+POST /api/analyze/upload  full pipeline accepting multipart requirements/architecture files
+POST /api/evaluate        re-evaluate an edited architecture (+ delta) and get the next question
+POST /api/chat            continue the Socratic dialogue
 
 Optional request headers for per-session BYOK overrides:
   X-LLM-Provider, X-LLM-Api-Key, X-LLM-Model
@@ -17,14 +18,15 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Optional
+from typing import List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from agents.architecture_agent import ArchitectureAgent
-from agents.requirements_agent import RequirementsAgent
+from agents.requirements_agent import RequirementsAgent, summarize_from_architecture
 from agents.socratic_mentor import SocraticMentor
+from core.file_parser import parse_uploaded_files
 from core.graph_engine import evaluate_architecture
 from core.llm_client import LLMClient, LLMConfig, get_llm_client
 from models.schemas import (
@@ -42,9 +44,12 @@ from models.schemas import (
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s: %(message)s")
 
 app = FastAPI(
-    title="ArchMentor API",
-    description="Multi-agent Socratic tutoring for React / Next.js software architecture.",
-    version="1.0.0",
+    title="S.A.G.E API",
+    description=(
+        "S.A.G.E: Socratic Architecture Guidance Engine — multi-agent Socratic tutoring "
+        "for React / Next.js software architecture."
+    ),
+    version="1.1.0",
 )
 
 # CORS: exact origins (comma-separated) plus an optional regex, e.g. to accept every
@@ -117,7 +122,7 @@ def analyze(
     mentor_agent = mentor if active_llm is llm else SocraticMentor(active_llm)
 
     requirements = req_agent.analyze(req.requirements_text)
-    architecture = arch_agent.generate(requirements)
+    architecture = arch_agent.generate(requirements, student_notes=req.requirements_text)
     report = evaluate_architecture(architecture)
     message = mentor_agent.open_session(architecture, report)
     return AnalyzeResponse(
@@ -127,6 +132,75 @@ def analyze(
         mentor_message=message,
         llm_provider=active_llm.describe(),
         llm_status=active_llm.status,
+    )
+
+
+@app.post("/api/analyze/upload", response_model=AnalyzeResponse)
+async def analyze_upload(
+    requirements_text: str = Form(default=""),
+    files: List[UploadFile] = File(default=[]),
+    active_llm: LLMClient = Depends(get_request_llm),
+) -> AnalyzeResponse:
+    """Analyze requirements text together with uploaded docs, architecture JSON, or diagram images."""
+    clean_notes = requirements_text.strip()
+    if not clean_notes and not files:
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter requirements text or attach at least one file.",
+        )
+
+    raw_files = [(f.filename or "upload", await f.read()) for f in files]
+    try:
+        parsed = parse_uploaded_files(raw_files)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    text_parts = [p for p in (clean_notes, parsed.extracted_text) if p]
+    combined_text = "\n\n".join(text_parts)
+    image_tuples = [(img.mime_type, img.base64_data) for img in parsed.images]
+
+    warnings = list(parsed.warnings)
+    if image_tuples and active_llm.is_mock:
+        warnings.append(
+            "Image file(s) uploaded while in mock mode — connect a vision-capable LLM (e.g. Gemini) "
+            "to read diagrams visually."
+        )
+
+    req_agent = requirements_agent if active_llm is llm else RequirementsAgent(active_llm)
+    arch_agent = architecture_agent if active_llm is llm else ArchitectureAgent(active_llm)
+    mentor_agent = mentor if active_llm is llm else SocraticMentor(active_llm)
+
+    if combined_text or image_tuples:
+        requirements = req_agent.analyze(combined_text, images=image_tuples or None)
+    elif parsed.uploaded_architecture is not None:
+        requirements = summarize_from_architecture(parsed.uploaded_architecture)
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="No readable requirements or architecture content found in the uploaded file(s).",
+        )
+
+    if parsed.uploaded_architecture is not None:
+        architecture = parsed.uploaded_architecture
+    else:
+        architecture = arch_agent.generate(
+            requirements,
+            student_notes=combined_text or None,
+            images=image_tuples or None,
+        )
+
+    report = evaluate_architecture(architecture)
+    if warnings:
+        report.warnings.extend(warnings)
+    message = mentor_agent.open_session(architecture, report)
+    return AnalyzeResponse(
+        requirements=requirements,
+        architecture=architecture,
+        report=report,
+        mentor_message=message,
+        llm_provider=active_llm.describe(),
+        llm_status=active_llm.status,
+        uploaded_files=parsed.file_names,
     )
 
 

@@ -49,6 +49,7 @@ export default function Workspace() {
   const [probing, setProbing] = useState(false);
 
   const [reqText, setReqText] = useState(SAMPLE_PROMPTS[0].text);
+  const [files, setFiles] = useState<File[]>([]);
   const [requirements, setRequirements] = useState<Requirements | null>(null);
   const [architecture, setArchitecture] = useState<ArchitectureGraph | null>(null);
   const [report, setReport] = useState<MetricReport | null>(null);
@@ -154,7 +155,7 @@ export default function Workspace() {
 
   const analyze = () =>
     run(async () => {
-      const res = await api.analyze(reqText);
+      const res = files.length > 0 ? await api.analyzeWithFiles(reqText, files) : await api.analyze(reqText);
       setRequirements(res.requirements);
       setArchitecture(res.architecture);
       setReport(res.report);
@@ -214,12 +215,13 @@ export default function Workspace() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "archmentor-architecture.json";
+    a.download = "sage-architecture.json";
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const resetSession = () => {
+    setFiles([]);
     setRequirements(null);
     setArchitecture(null);
     setReport(null);
@@ -365,6 +367,8 @@ export default function Workspace() {
           <RequirementsPanel
             text={reqText}
             onTextChange={setReqText}
+            files={files}
+            onFilesChange={setFiles}
             onAnalyze={analyze}
             analyzing={analyzing}
             requirements={requirements}

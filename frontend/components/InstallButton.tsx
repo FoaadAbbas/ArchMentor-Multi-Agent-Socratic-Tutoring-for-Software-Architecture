@@ -60,7 +60,7 @@ export default function InstallButton() {
 
   return (
     <>
-      <button className="btn-primary !px-2.5 !py-1.5 text-xs" onClick={install} title="Install ArchMentor on this device">
+      <button className="btn-primary !px-2.5 !py-1.5 text-xs" onClick={install} title="Install S.A.G.E on this device">
         ⬇ <span className="hidden sm:inline">Install app</span>
       </button>
       {showHelp && (
@@ -69,7 +69,7 @@ export default function InstallButton() {
           onMouseDown={(e) => e.target === e.currentTarget && setShowHelp(false)}
         >
           <div className="card w-full max-w-sm p-5" role="dialog" aria-modal="true">
-            <h2 className="text-lg font-bold">Install ArchMentor</h2>
+            <h2 className="text-lg font-bold">Install S.A.G.E</h2>
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-800 dark:text-slate-200">
               <li>
                 Tap the <strong>Share</strong> button <span aria-hidden>⎋</span> in Safari&apos;s toolbar.
@@ -78,7 +78,7 @@ export default function InstallButton() {
                 Scroll down and choose <strong>Add to Home Screen</strong>.
               </li>
               <li>
-                Tap <strong>Add</strong>. ArchMentor now opens full-screen from your home screen.
+                Tap <strong>Add</strong>. S.A.G.E now opens full-screen from your home screen.
               </li>
             </ol>
             <button className="btn-primary mt-5 w-full" onClick={() => setShowHelp(false)}>

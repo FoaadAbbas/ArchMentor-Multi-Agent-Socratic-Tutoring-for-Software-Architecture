@@ -54,21 +54,25 @@ function overrideHeaders(): Record<string, string> {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
+  const headers: Record<string, string> = {
+    ...overrideHeaders(),
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+  };
+  if (!isFormData && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
   try {
     res = await fetch(`${API_URL}${path}`, {
       ...init,
-      headers: {
-        "Content-Type": "application/json",
-        ...overrideHeaders(),
-        ...(init?.headers ?? {}),
-      },
+      headers,
     });
   } catch {
     const local = /localhost|127\.0\.0\.1/.test(API_URL);
     throw new Error(
       local
-        ? `Cannot reach the ArchMentor backend at ${API_URL}. Is uvicorn running?`
-        : `Cannot reach the ArchMentor backend at ${API_URL}. If it is hosted on a free tier it may be waking up — please retry in ~30 seconds.`,
+        ? `Cannot reach the S.A.G.E backend at ${API_URL}. Is uvicorn running?`
+        : `Cannot reach the S.A.G.E backend at ${API_URL}. If it is hosted on a free tier it may be waking up — please retry in ~30 seconds.`,
     );
   }
   if (!res.ok) {
@@ -96,6 +100,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ requirements_text }),
     }),
+
+  analyzeWithFiles: (requirements_text: string, files: File[]) => {
+    const form = new FormData();
+    form.append("requirements_text", requirements_text);
+    for (const file of files) {
+      form.append("files", file);
+    }
+    return request<AnalyzeResponse>("/api/analyze/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
 
   evaluate: (architecture: ArchitectureGraph, previous_report: MetricReport | null, history: SocraticMessage[]) =>
     request<EvaluateResponse>("/api/evaluate", {

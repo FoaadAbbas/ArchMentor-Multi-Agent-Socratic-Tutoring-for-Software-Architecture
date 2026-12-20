@@ -23,7 +23,7 @@ import re
 import time
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -34,7 +34,7 @@ try:  # python-dotenv is optional at import time
 except ImportError:  # pragma: no cover
     pass
 
-logger = logging.getLogger("archmentor.llm")
+logger = logging.getLogger("sage.llm")
 
 _PROVIDER_BASE_URLS = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
@@ -210,19 +210,32 @@ class LLMClient:
         return self.status_info()
 
     # ------------------------------------------------------------------ #
-    def complete(self, system: str, prompt: str, json_mode: bool = False, force: bool = False) -> str:
+    def complete(
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool = False,
+        force: bool = False,
+        images: Optional[List[Tuple[str, str]]] = None,
+    ) -> str:
         if self.is_mock:
             raise LLMError("Mock mode: no LLM configured")
         if not force and time.time() < self._cooldown_until:
             raise LLMError(f"{self.provider} skipped: cooling down after a recent failure")
 
         if self.provider != "gemini":
-            return self._complete_single(system, prompt, json_mode)
-        return self._complete_gemini_with_fallback(system, prompt, json_mode, force)
+            return self._complete_single(system, prompt, json_mode, images=images)
+        return self._complete_gemini_with_fallback(system, prompt, json_mode, force, images=images)
 
-    def _complete_single(self, system: str, prompt: str, json_mode: bool) -> str:
+    def _complete_single(
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool,
+        images: Optional[List[Tuple[str, str]]] = None,
+    ) -> str:
         try:
-            text = self._dispatch(system, prompt, json_mode)
+            text = self._dispatch(system, prompt, json_mode, images=images)
         except httpx.HTTPError as exc:
             msg = f"{self.provider} request failed: {_describe_http_error(exc)}"
             self.last_tried = [{"model": self.config.model, "ok": False, "error": msg}]
@@ -236,7 +249,12 @@ class LLMClient:
         return text
 
     def _complete_gemini_with_fallback(
-        self, system: str, prompt: str, json_mode: bool, force: bool
+        self,
+        system: str,
+        prompt: str,
+        json_mode: bool,
+        force: bool,
+        images: Optional[List[Tuple[str, str]]] = None,
     ) -> str:
         now = time.time()
         current = self.config.model
@@ -245,7 +263,7 @@ class LLMClient:
         # If current model is not cooling down (or probe forced it), try it first.
         if force or self._model_cooldowns.get(current, 0.0) <= now:
             try:
-                text = self._dispatch(system, prompt, json_mode, model_override=current)
+                text = self._dispatch(system, prompt, json_mode, model_override=current, images=images)
                 self._mark_ok(current)
                 self.last_tried = [{"model": current, "ok": True, "error": None}]
                 return text
@@ -292,7 +310,7 @@ class LLMClient:
         for alt in batch:
             try:
                 text = self._dispatch(
-                    system, prompt, json_mode, model_override=alt, timeout_override=fallback_timeout
+                    system, prompt, json_mode, model_override=alt, timeout_override=fallback_timeout, images=images
                 )
                 logger.warning(
                     "Gemini model '%s' unavailable; switching to '%s'. Set GEMINI_MODEL to pin a model.",
@@ -341,11 +359,12 @@ class LLMClient:
         json_mode: bool,
         model_override: Optional[str] = None,
         timeout_override: Optional[float] = None,
+        images: Optional[List[Tuple[str, str]]] = None,
     ) -> str:
         if self.provider == "gemini":
-            return self._gemini(system, prompt, json_mode, model_override, timeout_override)
+            return self._gemini(system, prompt, json_mode, model_override, timeout_override, images)
         if self.provider in {"openai", "groq", "openrouter"}:
-            return self._openai(system, prompt, json_mode, model_override, timeout_override)
+            return self._openai(system, prompt, json_mode, model_override, timeout_override, images)
         return self._ollama(system, prompt, json_mode, model_override, timeout_override)
 
     def _fail(self, message: str) -> LLMError:
@@ -379,8 +398,14 @@ class LLMClient:
         self._gemini_candidates_at = now
         return ranked
 
-    def complete_json(self, system: str, prompt: str, force: bool = False) -> Dict[str, Any]:
-        raw = self.complete(system, prompt, json_mode=True, force=force)
+    def complete_json(
+        self,
+        system: str,
+        prompt: str,
+        force: bool = False,
+        images: Optional[List[Tuple[str, str]]] = None,
+    ) -> Dict[str, Any]:
+        raw = self.complete(system, prompt, json_mode=True, force=force, images=images)
         return extract_json(raw)
 
     # ------------------------------------------------------------------ #
@@ -391,12 +416,17 @@ class LLMClient:
         json_mode: bool,
         model_override: Optional[str] = None,
         timeout_override: Optional[float] = None,
+        images: Optional[List[Tuple[str, str]]] = None,
     ) -> str:
         cfg = self.config
         model = model_override or cfg.model
+        parts: List[Dict[str, Any]] = [{"text": prompt}]
+        if images:
+            for mime, b64 in images:
+                parts.append({"inlineData": {"mimeType": mime, "data": b64}})
         body: Dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"temperature": cfg.temperature},
         }
         if json_mode:
@@ -408,8 +438,8 @@ class LLMClient:
             timeout=timeout_override or cfg.timeout,
         )
         resp.raise_for_status()
-        parts = resp.json()["candidates"][0]["content"]["parts"]
-        return "".join(p.get("text", "") for p in parts)
+        out_parts = resp.json()["candidates"][0]["content"]["parts"]
+        return "".join(p.get("text", "") for p in out_parts)
 
     def _openai(
         self,
@@ -418,18 +448,28 @@ class LLMClient:
         json_mode: bool,
         model_override: Optional[str] = None,
         timeout_override: Optional[float] = None,
+        images: Optional[List[Tuple[str, str]]] = None,
     ) -> str:
         cfg = self.config
         headers = {"Authorization": f"Bearer {cfg.api_key}"}
         if self.provider == "openrouter":
             headers["HTTP-Referer"] = "https://archmentor-theta.vercel.app"
-            headers["X-Title"] = "ArchMentor"
+            headers["X-Title"] = "S.A.G.E"
+        user_content: Any = prompt
+        if images:
+            user_content = [
+                {"type": "text", "text": prompt},
+                *[
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+                    for mime, b64 in images
+                ],
+            ]
         body: Dict[str, Any] = {
             "model": model_override or cfg.model,
             "temperature": cfg.temperature,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
+                {"role": "user", "content": user_content},
             ],
         }
         if json_mode:
@@ -561,5 +601,5 @@ def extract_json(raw: str) -> Dict[str, Any]:
 @lru_cache(maxsize=1)
 def get_llm_client() -> LLMClient:
     client = LLMClient()
-    logger.info("ArchMentor LLM provider: %s", client.describe())
+    logger.info("S.A.G.E LLM provider: %s", client.describe())
     return client

@@ -3,10 +3,10 @@ import "reactflow/dist/style.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ArchMentor — Socratic Architecture Tutor",
-  description: "Multi-agent Socratic tutoring for React / Next.js software architecture.",
-  applicationName: "ArchMentor",
-  appleWebApp: { capable: true, title: "ArchMentor", statusBarStyle: "black-translucent" },
+  title: "S.A.G.E — Socratic Architecture Guidance Engine",
+  description: "S.A.G.E: Socratic Architecture Guidance Engine — multi-agent tutoring for React / Next.js software architecture.",
+  applicationName: "S.A.G.E",
+  appleWebApp: { capable: true, title: "S.A.G.E", statusBarStyle: "black-translucent" },
   icons: {
     icon: [
       { url: "/pwa-icon/32", sizes: "32x32", type: "image/png" },

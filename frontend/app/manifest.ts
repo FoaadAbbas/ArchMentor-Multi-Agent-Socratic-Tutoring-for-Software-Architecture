@@ -5,9 +5,9 @@ export const dynamic = "force-static";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "ArchMentor — Socratic Architecture Tutor",
-    short_name: "ArchMentor",
-    description: "Multi-agent Socratic tutoring for React / Next.js software architecture.",
+    name: "S.A.G.E: Socratic Architecture Guidance Engine",
+    short_name: "S.A.G.E",
+    description: "Multi-agent Socratic Architecture Guidance Engine for React / Next.js software architecture.",
     start_url: "/",
     scope: "/",
     display: "standalone",

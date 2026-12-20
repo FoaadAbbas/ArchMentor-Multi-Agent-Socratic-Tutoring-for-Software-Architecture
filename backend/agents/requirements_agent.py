@@ -13,11 +13,11 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from core.llm_client import LLMClient, LLMError, get_llm_client
-from models.schemas import Requirements
+from models.schemas import ArchitectureGraph, Requirements
 
-logger = logging.getLogger("archmentor.agents.requirements")
+logger = logging.getLogger("sage.agents.requirements")
 
-SYSTEM_PROMPT = """You are the Requirements Analyst agent of ArchMentor, a tutoring system for
+SYSTEM_PROMPT = """You are the Requirements Analyst agent of S.A.G.E (Socratic Architecture Guidance Engine), a tutoring system for
 React / Next.js software architecture. Parse the student's raw requirements into JSON with
 exactly these keys:
   "functional_requirements": list of concise core features (strings),
@@ -81,17 +81,22 @@ class RequirementsAgent:
         self.llm = llm or get_llm_client()
 
     # ------------------------------------------------------------------ #
-    def analyze(self, text: str) -> Requirements:
+    def analyze(self, text: str, images: Optional[List[Tuple[str, str]]] = None) -> Requirements:
         if not self.llm.is_mock:
             try:
-                data = self.llm.complete_json(SYSTEM_PROMPT, f"Student requirements:\n{text}")
+                user_prompt = (
+                    f"Student requirements:\n{text}"
+                    if text.strip()
+                    else "Analyze the attached requirements/architecture image(s) and extract structured requirements."
+                )
+                data = self.llm.complete_json(SYSTEM_PROMPT, user_prompt, images=images)
                 reqs = self._coerce(data)
                 if reqs.functional_requirements and reqs.logical_components:
                     return reqs
                 logger.warning("LLM requirements output incomplete; using rule-based analyser")
             except (LLMError, ValueError) as exc:
                 logger.warning("Requirements LLM call failed (%s); using rule-based analyser", exc)
-        return self.rule_based(text)
+        return self.rule_based(text or "Uploaded architecture diagram")
 
     # ------------------------------------------------------------------ #
     @staticmethod
@@ -161,6 +166,38 @@ class RequirementsAgent:
 def _pascal(text: str) -> str:
     words = re.findall(r"[A-Za-z0-9]+", text)
     return "".join(w[:1].upper() + w[1:] for w in words) or "Module"
+
+
+def summarize_from_architecture(arch: ArchitectureGraph) -> Requirements:
+    """Derive a Requirements summary when a student uploads only an architecture JSON."""
+    components: List[str] = []
+    for n in arch.nodes:
+        label = _pascal(n.name)
+        if label not in components:
+            components.append(label)
+        if len(components) >= 7:
+            break
+
+    features: List[str] = []
+    for n in arch.nodes:
+        for r in n.responsibilities:
+            clean = r.strip()
+            if clean and clean not in features:
+                features.append(clean)
+            if len(features) >= 10:
+                break
+        if len(features) >= 10:
+            break
+
+    if not features:
+        features = [f"Uploaded architecture with {len(arch.nodes)} modules and {len(arch.edges)} edges"]
+
+    return Requirements(
+        functional_requirements=features,
+        architecturally_significant_requirements=["Modularity & maintainability"],
+        logical_components=components or ["Core"],
+        missing_info_questions=[],
+    )
 
 
 def requirements_to_prompt(reqs: Requirements) -> str:

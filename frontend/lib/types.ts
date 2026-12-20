@@ -116,6 +116,7 @@ export interface AnalyzeResponse {
   mentor_message: SocraticMessage;
   llm_provider: string;
   llm_status: LlmStatus;
+  uploaded_files?: string[];
 }
 
 export type LlmStatus = "mock" | "untested" | "ok" | "failing";

@@ -1,6 +1,6 @@
-/* ArchMentor service worker: makes the app installable and lets the shell open offline.
+/* S.A.G.E service worker: makes the app installable and lets the shell open offline.
  * API calls go to the backend on another origin and are never cached (metrics must be live). */
-const CACHE = "archmentor-v1";
+const CACHE = "sage-v2";
 const PRECACHE = ["/", "/manifest.webmanifest", "/pwa-icon/192", "/pwa-icon/512"];
 
 self.addEventListener("install", (event) => {

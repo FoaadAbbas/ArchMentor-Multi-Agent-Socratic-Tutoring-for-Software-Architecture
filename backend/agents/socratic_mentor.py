@@ -35,11 +35,11 @@ from models.schemas import (
     SocraticMessage,
 )
 
-logger = logging.getLogger("archmentor.agents.mentor")
+logger = logging.getLogger("sage.agents.mentor")
 
 STRATEGIES = ["decomposition", "trade_off", "edge_case"]
 
-SYSTEM_PROMPT = """You are the Socratic Mentor agent of ArchMentor, tutoring a software-engineering
+SYSTEM_PROMPT = """You are the Socratic Mentor agent of S.A.G.E (Socratic Architecture Guidance Engine), tutoring a software-engineering
 student on React / Next.js architecture. Metrics were computed deterministically; trust them.
 STRICT RULES:
 1. NEVER give the direct architectural fix, never write refactored code, JSON, or a list of new

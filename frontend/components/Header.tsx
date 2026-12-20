@@ -73,9 +73,9 @@ export default function Header({
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-lg text-white">🎓</div>
         <div className="min-w-0">
-          <h1 className="text-lg font-extrabold leading-tight tracking-tight">ArchMentor</h1>
+          <h1 className="text-lg font-extrabold leading-tight tracking-tight">S.A.G.E</h1>
           <p className="hidden truncate text-xs font-medium text-slate-600 sm:block dark:text-slate-400">
-            Multi-agent Socratic tutoring for React / Next.js architecture
+            Socratic Architecture Guidance Engine
           </p>
         </div>
       </div>
