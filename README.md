@@ -109,7 +109,7 @@ The backend goes to **Render** and the frontend to **Vercel**; both deploy from 
 2. Render dashboard → **New → Blueprint** → pick this repo. Render reads [`render.yaml`](render.yaml)
    (root dir `backend`, start command `uvicorn main:app --host 0.0.0.0 --port $PORT`, health check `/api/health`).
 3. When prompted, fill in the secret variables:
-   * `CORS_ORIGINS` – your Vercel URL, e.g. `https://archmentor.vercel.app` (you can set it after step 2 below)
+   * `CORS_ORIGINS` – your Vercel URL, e.g. `https://sage-architecture.vercel.app` (you can set it after step 2 below)
    * `GEMINI_API_KEY` / `OPENAI_API_KEY` – optional; leave empty to run in mock mode
 4. Check `https://<your-service>.onrender.com/api/health` → `{"status":"ok", ...}`.
 
@@ -125,7 +125,7 @@ The backend goes to **Render** and the frontend to **Vercel**; both deploy from 
 > the frontend on Vercel if you change it.
 
 `CORS_ORIGIN_REGEX` (preset in `render.yaml` to `https://.*\.vercel\.app`) also allows Vercel preview
-deployments; narrow it to e.g. `https://archmentor.*\.vercel\.app` if you prefer.
+deployments; narrow it to e.g. `https://sage-architecture.*\.vercel\.app` if you prefer.
 
 **Quick alternative:** run `start.bat` locally and share port 3000 through a tunnel (`cloudflared tunnel --url http://localhost:3000`
 or `ngrok http 3000`). Note that the browser then calls the backend at `localhost:8000`, so this only works on your own machine

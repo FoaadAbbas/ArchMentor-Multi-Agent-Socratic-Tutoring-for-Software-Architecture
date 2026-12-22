@@ -53,13 +53,20 @@ app = FastAPI(
 )
 
 # CORS: exact origins (comma-separated) plus an optional regex, e.g. to accept every
-# Vercel preview deployment: CORS_ORIGIN_REGEX=https://archmentor.*\.vercel\.app
+# Vercel preview deployment: CORS_ORIGIN_REGEX=https://sage-architecture.*\.vercel\.app
+_DEFAULT_SAGE_ORIGIN = "https://sage-architecture.vercel.app"
+_SAGE_ORIGIN_REGEX = r"https://sage-architecture(?:-[a-z0-9-]+)?\.vercel\.app"
+
 _origins = [
     o.strip().rstrip("/")
     for o in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
     if o.strip()
 ]
-_origin_regex = os.getenv("CORS_ORIGIN_REGEX", "").strip() or None
+if _DEFAULT_SAGE_ORIGIN not in _origins:
+    _origins.append(_DEFAULT_SAGE_ORIGIN)
+
+_env_origin_regex = os.getenv("CORS_ORIGIN_REGEX", "").strip()
+_origin_regex = f"(?:{_env_origin_regex})|(?:{_SAGE_ORIGIN_REGEX})" if _env_origin_regex else _SAGE_ORIGIN_REGEX
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,

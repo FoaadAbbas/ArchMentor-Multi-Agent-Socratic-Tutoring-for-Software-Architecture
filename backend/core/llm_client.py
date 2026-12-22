@@ -453,7 +453,7 @@ class LLMClient:
         cfg = self.config
         headers = {"Authorization": f"Bearer {cfg.api_key}"}
         if self.provider == "openrouter":
-            headers["HTTP-Referer"] = "https://archmentor-theta.vercel.app"
+            headers["HTTP-Referer"] = "https://sage-architecture.vercel.app"
             headers["X-Title"] = "S.A.G.E"
         user_content: Any = prompt
         if images:
